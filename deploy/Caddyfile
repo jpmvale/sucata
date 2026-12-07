@@ -1,10 +1,13 @@
-# Bloco do Sucata para o FIM de ~/caddy/Caddyfile na VPS (cópia versionada em
-# vps-infra/caddy/Caddyfile). Um destino só: o processo serve o cliente e a API,
-# e o Caddy 2 repassa o Upgrade do WebSocket sozinho.
+# ---------------------------------------------------------------------------
+# sucata
 #
+# Um destino só: o processo serve a página, o cliente e o WebSocket das salas
+# (/api/rooms/<código>/ws), e o Caddy 2 repassa o Upgrade sozinho.
 # Sem `import csp_em_vigor`: o servidor manda a própria CSP, com nonce.
+# ---------------------------------------------------------------------------
 sucata.imp-software.cloud {
 	import seguranca
+	import pulso_coleta
 	encode gzip zstd
 
 	reverse_proxy sucata-api:3000

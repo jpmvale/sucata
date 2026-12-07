@@ -6,7 +6,7 @@
 
 services:
   api:
-    image: ghcr.io/jpmvale/sucata-api:${IMAGE_TAG:-latest}
+    image: ghcr.io/jpmvale/sucata:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile

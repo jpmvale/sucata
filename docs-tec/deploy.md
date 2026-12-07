@@ -1,43 +1,50 @@
 # Deploy
 
-Segue o guia `vps-infra/docs/guia-novo-projeto.md` (§9).
+Mesmo arranjo do tiro, do brasa e do assassino: um container, `sucata-api`, serve a página, o
+cliente e o WebSocket das salas (`/api/rooms/<código>/ws`). O Caddy compartilhado da VPS faz o TLS
+e repassa tudo para ele. Guia geral: `vps-infra/docs/guia-novo-projeto.md`.
 
-## Topologia
+| Peça | Onde |
+|---|---|
+| Fonte na VPS | `~/apps/sucata`, clone por deploy key somente-leitura (`Host github-sucata` no `~/.ssh/config`) |
+| Stack | `docker-compose.prod.yml` (autônomo, sem base) |
+| Container | `sucata-api`, só na rede `edge`, nenhuma porta no host, `USER node`, `tini` como PID 1 |
+| Imagem | `ghcr.io/jpmvale/sucata:<sha curto>` (pacote privado) |
+| Estado | nenhum durável: salas na memória (ADR-S03) |
+| Segredos | `~/apps/sucata/.env` (modo 600): `SUCATA_SESSION_SECRET=$(openssl rand -base64 48)` |
+| Roteamento | bloco `sucata.imp-software.cloud` no `vps-infra/caddy/Caddyfile` (cópia em `deploy/Caddyfile`; sem `csp_em_vigor`, o app manda a própria CSP com nonce) |
+| Esteira | `ci.yml` → `deploy.yml` → `~/bin/deploy.sh sucata <sha>` por chave com forced command |
+| Backup | só o `.env` e a deploy key, no backup cifrado de segredos |
+| Sondas | interna (`metrica-sonda.sh sucata`) e externa (Synthetic Monitoring) |
 
-```
-Caddy (edge) ── sucata.imp-software.cloud ──▶ sucata-api:3000  (cliente + API + WebSocket)
-```
+Contrato: `GET /api/health` → `{ ok, version, protocolVersion, rooms }` e a raiz `/` em 200.
 
-- Imagem `ghcr.io/jpmvale/sucata-api:<sha curto>` (e `:latest`).
-- Compose: `docker-compose.yml` (base) + `docker-compose.prod.yml` (overlay, `!override`
-  nas portas). Nenhuma porta publicada no host.
-- `/api/health` → `{ ok, version, protocolVersion, rooms }`; a raiz responde 200.
-- CSP própria com nonce: o bloco do Caddy **não** importa `csp_em_vigor`.
-
-## Esteira
-
-`push` em `main` → **CI** (typecheck, build, bundle ≤ 180 KB gzip, `npm audit`, testes, travas de fronteira, `docker build`) → **Deploy** (só com
-`DEPLOY_ENABLED=true`): constrói e empurra a imagem e chama, por SSH com chave dedicada
-presa ao `deploy.sh`, `sucata <sha>`.
+## Secrets e variáveis do repositório
 
 | tipo | nome | valor |
 |---|---|---|
 | secret | `VPS_HOST` | host da VPS |
 | secret | `VPS_DEPLOY_KEY` | chave privada dedicada (`~/.ssh/id_sucata_deploy`) |
-| secret | `VPS_HOST_KEY` | linha do `known_hosts` da VPS |
-| variable | `DEPLOY_ENABLED` | `true` depois do primeiro deploy manual |
+| secret | `VPS_HOST_KEY` | linha do `known_hosts` da VPS (`ssh-keyscan -t ed25519`) |
+| variable | `DEPLOY_ENABLED` | `true`; o `deploy.yml` exige também no disparo manual |
 
-## Primeiro deploy (uma vez)
+## Primeira publicação (passo a passo)
 
-1. **DNS**: registro A `sucata` → IP da VPS.
-2. **vps-infra**: PR com o caso `sucata` no `bin/deploy.sh`, o bloco do Caddy
-   (`deploy/Caddyfile`), a linha do `checkup-apps.conf`, a sonda no crontab, o `NOVOS` das
-   sondas externas e o `.env` no backup de segredos. Aplicar na VPS.
-3. **Clone**: `git clone https://github.com/jpmvale/sucata ~/apps/sucata`.
-4. **`.env`** em `~/apps/sucata/.env` (modo 600):
-   `SUCATA_SESSION_SECRET=$(openssl rand -base64 48)`.
-5. **Chave de deploy** dedicada no `authorized_keys` com o forced command do `deploy.sh`;
-   secrets no repositório.
-6. Rodar o **Deploy** à mão (`workflow_dispatch`). Conferir a visibilidade do pacote no GHCR
-   (guia §7.4) e `curl https://sucata.imp-software.cloud/api/health`.
-7. Ligar `DEPLOY_ENABLED=true`.
+Na VPS (usuário `deploy`):
+
+1. DNS: registro A `sucata` → IP da VPS no painel da Hostinger. Esperar resolver **na VPS**.
+2. Deploy key de leitura: `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_sucata_deploy -N ''`, a
+   `.pub` em GitHub → jpmvale/sucata → Settings → Deploy keys (sem escrita), e no `~/.ssh/config`:
+   `Host github-sucata / HostName github.com / IdentityFile ~/.ssh/id_ed25519_sucata_deploy / IdentitiesOnly yes`.
+3. `git clone git@github-sucata:jpmvale/sucata.git ~/apps/sucata` e o `.env` (tabela acima).
+4. Do `vps-infra`: `bin/deploy.sh`, `caddy/Caddyfile` (validar antes), `crontab` (sonda),
+   `bin/checkup-apps.conf` e `bin/backup-segredos.sh` (`.env` e deploy key). Recarregar o Caddy.
+
+Na máquina de desenvolvimento:
+
+5. Chave do Actions: `ssh-keygen -t ed25519 -f ~/.ssh/id_sucata_deploy -C github-actions-sucata@imp-software.cloud -N ''`,
+   a `.pub` no `~/.ssh/authorized_keys` da VPS com `command="/home/deploy/bin/deploy.sh",no-agent-forwarding,no-port-forwarding,no-pty,no-X11-forwarding,no-user-rc`.
+6. Secrets do repositório (tabela acima).
+7. `DEPLOY_ENABLED=true` e Actions → Deploy → Run workflow. Conferir o checklist da §12 do guia.
+8. Depois do primeiro acesso: `fail2ban-client reload caddy-login; fail2ban-client reload caddy-abuso`.
+9. Sonda externa: `grafana/criar-sondas-externas.py` (o `sucata` em `NOVOS`).

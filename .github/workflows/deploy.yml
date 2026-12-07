@@ -12,9 +12,11 @@ on:
     types: [completed]
     branches: [main]
 
-  # Escotilha manual: é por ela que sai o primeiro deploy (antes de
-  # DEPLOY_ENABLED existir) e é ela que salva quando o `workflow_run` não chega
-  # — já aconteceu no Dominó. Publicar não deveria depender de rodar o CI de novo.
+  # Escotilha de emergência. O gatilho automático já falhou de duas formas
+  # diferentes — o evento `workflow_run` não chegou (26/08) e o SSH estourou o
+  # tempo (26/08) —, e nas duas a única saída foi reexecutar o CI inteiro para
+  # provocar o deploy de novo. Publicar não deveria depender de reprovar 500
+  # testes.
   workflow_dispatch:
     inputs:
       sha:
@@ -31,13 +33,14 @@ concurrency:
 
 jobs:
   publicar:
-    # Automático só com o CI verde E com DEPLOY_ENABLED ligado (que se liga
-    # depois do primeiro deploy manual dar certo — guia §7.3). Um `workflow_run`
-    # dispara também em falha; o disparo manual não traz veredito nenhum e é
-    # conferido no passo `CI verde`.
+    # Só com o CI verde. Um `workflow_run` dispara também em falha; o disparo
+    # manual não traz veredito nenhum e é conferido no passo `CI verde`.
+    # E só com `DEPLOY_ENABLED=true` nas variáveis do repositório: até a VPS
+    # estar preparada (deploy/README.md), push na main não publica nada.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (vars.DEPLOY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success')
+      vars.DEPLOY_ENABLED == 'true' && (
+        github.event_name == 'workflow_dispatch' ||
+        github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
 
     permissions:
@@ -88,16 +91,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A imagem constrói o cliente dentro dela (Vite) e roda dos fontes sob
-      # tsx — ver o Dockerfile. Aqui não há passo de build separado.
+      # A imagem não tem etapa de build: o cliente roda como módulos ES do disco
+      # (ver o Dockerfile).
       - name: Construir e empurrar
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: |
-            ghcr.io/jpmvale/sucata-api:${{ steps.sha.outputs.tag }}
-            ghcr.io/jpmvale/sucata-api:latest
+          tags: ghcr.io/jpmvale/sucata:${{ steps.sha.outputs.tag }}
           # Cache no próprio registro: sem isto cada deploy recompila o
           # `npm ci` inteiro, que é a parte lenta.
           cache-from: type=gha
@@ -143,7 +144,7 @@ jobs:
           # a reversão automática do `deploy.sh` e poderia rodar duas
           # publicações ao mesmo tempo.
           #
-          # `ConnectTimeout`: no Dominó uma falha levou 2min17s para desistir.
+          # `ConnectTimeout`: a falha de 26/08 levou 2min17s para desistir.
           # Errar rápido e tentar de novo vale mais que esperar em silêncio.
           for tentativa in 1 2 3; do
             set +e
