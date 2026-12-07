@@ -1,0 +1,23 @@
+# Overlay de produção na VPS (guia de projeto novo, §6.2):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# `sucata-api` serve o cliente e a API no mesmo processo, na rede `edge` para o
+# Caddy compartilhado alcançar. Não publica porta no host.
+# `!override` e NÃO lista vazia: o Compose CONCATENA `ports` entre arquivos.
+
+services:
+  api:
+    container_name: sucata-api
+    ports: !override []
+    environment:
+      NODE_ENV: production
+      SUCATA_SESSION_SECRET: ${SUCATA_SESSION_SECRET:?defina SUCATA_SESSION_SECRET no .env}
+      ALLOWED_ORIGIN: https://sucata.imp-software.cloud
+      TRUST_PROXY: "1"
+      SUCATA_VERSION: ${IMAGE_TAG:-dev}
+    networks: [default, edge]
+
+networks:
+  edge:
+    external: true

@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/rules" },
+    { "path": "./packages/protocol" },
+    { "path": "./packages/room" },
+    { "path": "./server" },
+    { "path": "./app" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Sucata",
+  "short_name": "Sucata",
+  "description": "Três robôs com defeito, um núcleo prestes a explodir.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0a09",
+  "theme_color": "#0c0a09",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,28 @@
+# Desenvolvimento, e a base da produção (o overlay é docker-compose.prod.yml).
+#
+#   docker compose up --build        → http://localhost:3000
+#
+# Sem Redis: as salas vivem na memória do processo (ADR-S03).
+
+services:
+  api:
+    image: ghcr.io/jpmvale/sucata-api:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      SUCATA_SESSION_SECRET: ${SUCATA_SESSION_SECRET:-segredo-de-dev-nao-use-em-producao-0123456789}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:3000}
+      PORT: "3000"
+      SUCATA_VERSION: ${IMAGE_TAG:-dev}
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
