@@ -48,3 +48,40 @@ Na máquina de desenvolvimento:
 7. `DEPLOY_ENABLED=true` e Actions → Deploy → Run workflow. Conferir o checklist da §12 do guia.
 8. Depois do primeiro acesso: `fail2ban-client reload caddy-login; fail2ban-client reload caddy-abuso`.
 9. Sonda externa: `grafana/criar-sondas-externas.py` (o `sucata` em `NOVOS`).
+
+## Go-live (07/12/2026)
+
+Primeira publicação em `0577253` (run 47920767739, `workflow_dispatch`, verde): "imagens conferidas:
+todos os serviços em :0577253" e "verificação ok (site 200, api 200)". Anterior: nenhuma.
+
+Checklist da §12 do guia, conferido em produção:
+
+| Conferência | Resultado |
+|---|---|
+| raiz `/` | 200 |
+| `/api/health` | `{"ok":true,"version":"0577253","protocolVersion":1,"rooms":0}` |
+| `Content-Security-Policy` | 1 (a do app, com nonce) |
+| HSTS, `X-Frame-Options`, `Permissions-Policy` | os 3 |
+| `Server` / `X-Powered-By` | 0 |
+| `/api/docs-json` | 404 |
+| portas no host | nenhuma (`3000/tcp` só na rede `edge`) |
+| usuário do container | `node` |
+| WebSocket com `Origin` de outro site | 403; com a origem certa, 101 (e fecha por token inválido) |
+| fail2ban | `caddy-login` e `caddy-abuso` recarregados depois do primeiro acesso; os dois leem o `sucata.log` |
+| sonda externa | criada (id 8603), 2/2 |
+| `./checkup.sh` | sucata sem achado |
+
+O que saiu diferente do previsto:
+
+- O DNS já resolvia na VPS quando chegou a vez do Caddy, então não houve backoff de ACME.
+- O `bin/checkup-apps.conf` não vai para a VPS: só o `checkup.sh` da máquina de desenvolvimento o lê.
+- O secret `VPS_DEPLOY_KEY` foi posto pelo dono (`gh secret set … < ~/.ssh/id_sucata_deploy`),
+  porque a sessão do Claude não tinha permissão para enviar a chave privada ao GitHub.
+- O log do deploy começou com `deploy.sh: line 66: …/.deploy-jobs/sucata/log: No such file or
+  directory`. É uma corrida benigna do `deploy.sh`: o pai chama `acompanhar` antes de o filho criar
+  o `log`, e o `2>/dev/null` de `wc -l < log 2>/dev/null` não cala o erro do `<`, que o bash
+  processa antes. O `|| echo 0` segura o valor e o laço segue. Não é exclusivo do primeiro deploy
+  (depende de tempo); a correção seria `{ wc -l < log; } 2>/dev/null`, no `vps-infra`.
+
+Não feitos ainda: o teste de rollback com um sha quebrado de propósito e o ensaio de restauração
+dos segredos (`vps-infra/restauracao/ensaio-segredos.sh`) com o `.env` e a deploy key novos.
